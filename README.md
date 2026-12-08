@@ -15,7 +15,6 @@
   - [Moduł 2: Estymacja stanu emocjonalnego](#moduł-2-estymacja-stanu-emocjonalnego)
   - [Moduł 3: Generowanie i adaptacja wizualizacji (GenAI)](#moduł-3-generowanie-i-adaptacja-wizualizacji-genai)
   - [Moduł 4: Aplikacja i integracja systemu (Python + FastAPI + React)](#moduł-4-aplikacja-i-integracja-systemu-python--fastapi--react)
-  
 - [6. Podstawy teoretyczne (fale EEG) i materiały źródłowe](#6-podstawy-teoretyczne-fale-eeg-i-materiały-źródłowe)
 
 ---
@@ -24,10 +23,10 @@
 
 Projekt łączy interfejsy mózg-komputer (**BCI**) z generatywną sztuczną inteligencją (**GenAI**). Zadaniem systemu jest nieinwazyjne odczytywanie stanu emocjonalnego użytkownika w czasie rzeczywistym i przekładanie go na płynne zmiany klimatu obrazu (np. oświetlenia, kolorystyki, dynamiki sceny) bez konieczności używania tradycyjnych kontrolerów.
 
-Projekt składa się z trzech głównych etapów:
-1. Zbudowanie podstawowych fundamentów aplikacji i połączenie ze sprzętem.
+Projekt ma charakter **badawczo-inżynieryjny** — obejmuje zarówno eksperymenty nad architekturami głębokiego uczenia do analizy sygnałów biomedycznych (odszumianie oraz estymacja stanów afektywnych), jak i budowę kompletnego potoku czasu rzeczywistego. Realizacja dzieli się na trzy główne etapy:
+1. Zbudowanie fundamentów aplikacji, akwizycja danych oraz badania nad modelami odszumiania i estymacji (offline).
 2. Uruchomienie pełnej pętli przetwarzania i generowania w czasie rzeczywistym.
-3. Dopracowanie płynności całego przepływu oraz uniwersalnej kalibracji pod różnych użytkowników.
+3. Dopracowanie płynności całego przepływu, optymalizacja pod kątem opóźnień oraz kalibracja międzyosobnicza.
 
 ---
 
@@ -43,13 +42,14 @@ System ma charakter modułowy, dzięki czemu można go wykorzystać na kilka spo
 
 ## 3. Zarys modelowania stanu emocjonalnego
 
-*(Ogólny zarys — dokładny zestaw branych pod uwagę stanów oraz zależności w pasmach fal mózgowych zostaną ustalone po przeprowadzeniu pierwszych testów na 8-kanałowym czepku BrainAccess MINI).*
+*(Koncepcja badawcza — dokładne wagi pasm oraz hipotezy architektoniczne będą weryfikowane eksperymentalnie na 8-kanałowej opasce BrainAccess MINI oraz zbiorach referencyjnych).*
 
 - **Model reprezentacji:** Zamiast sztywnego podziału na izolowane emocje, stan użytkownika będzie opisywany jako jednoczesna predykcja (regresja wielowyjściowa) w skali 0–100 na czterech powiązanych ze sobą osiach/spektrach (uszeregowanych od najprostszych do najtrudniejszych w detekcji EEG):
   - **Odpoczynek – Skupienie** *(oś poznawcza — najwyższa czytelność sygnału dzięki wyraźnym zmianom w pasmach Alpha i Beta)*,
   - **Stres – Spokój** *(oś napięcia — oparta m.in. na poziomie szybkiego pasma High Beta względem Alpha)*,
   - **Zmęczenie – Energia** *(oś witalności — bazująca na relacji fal wolnych Theta/Low Alpha do pasm szybkich)*,
   - **Smutek – Radość** *(oś walencji emocjonalnej — najbardziej wymagająca, oparta m.in. na asymetrii czołowej FAA oraz różnicach w poziomie pobudzenia)*.
+- **Niezależność od liczby kanałów (Spatial Embeddings):** Architektura estymatora zakłada kodowanie **położenia przestrzennego elektrod** (zamiast sztywnego przypisania do konkretnej liczby kanałów). Umożliwia to wstępny trening na zewnętrznych, wielokanałowych zbiorach EEG oraz późniejsze dostrojenie modelu pod konkretny układ 8 elektrod opaski BrainAccess MINI.
 - **Kalibracja indywidualna:** Ze względu na różnice w sygnale EEG między różnymi osobami, a nawet u tej samej osoby w różnym czasie, system będzie zawierał krótką sesję kalibracyjną przed właściwym działaniem, pozwalającą dopasować punkt odniesienia do konkretnej osoby.
 - **Przełożenie na obraz:** Wyznaczone wartości ze wszystkich czterech osi będą jednocześnie osadzane jako wagi w kontekście zadanego przez użytkownika promptu bazowego (np. stała sceneria: „las nad jeziorem”, zmienny klimat: słoneczny, energetyczny i spokojny vs burzowy, mroczny i przygnębiający).
 
@@ -57,7 +57,7 @@ System ma charakter modułowy, dzięki czemu można go wykorzystać na kilka spo
 
 ## 4. Ogólna architektura systemu
 
-System podzielony jest na dwa główne środowiska: narzędzie do zbierania danych i strojenia algorytmów z wykorzystaniem kamery (Python) oraz aplikację realizującą gotowy przepływ w czasie rzeczywistym.
+System podzielony jest na dwa główne środowiska: narzędzie badawcze do zbierania danych i porównywania modeli (Python) oraz docelową aplikację realizującą gotowy przepływ w czasie rzeczywistym.
 
 ```mermaid
 flowchart LR
@@ -65,13 +65,13 @@ flowchart LR
     CAM[Kamera]
 
     subgraph Research [Środowisko badawcze - Offline]
-        PY[Python + OpenCV<br/>Zbieranie danych i detekcja mrugnięć]
+        PY[Python + OpenCV<br/>Akwizycja, detekcja mrugnięć i trening]
     end
 
     subgraph App [Aplikacja główna - Czas rzeczywisty]
         subgraph Backend [Backend FastAPI]
-            M1[Moduł 1<br/>Akwizycja i odszumianie] --> M2[Moduł 2<br/>Kalibracja i estymacja]
-            M2 --> M3[Moduł 3<br/>Generowanie GenAI]
+            M1[Moduł 1: CNN+LSTM Ensemble<br/>Odszumianie + Wagi jakości] -->|Czysty sygnał + Maska szumu| M2[Moduł 2: Transformer<br/>Spatial Embeddings + Noise-Weighted Attention]
+            M2 -->|Wektor emocji 0-100| M3[Moduł 3: GenAI<br/>LCM-LoRA + Interpolacja CLIP]
         end
         UI[Frontend React<br/>Kalibracja + Animacja]
         M2 <-->|WebSockets| UI
@@ -84,44 +84,47 @@ flowchart LR
 ```
 
 ### Założenia technologiczne (wstępne)
-- **Sprzęt:** Opaska EEG + IMU **BrainAccess MINI** oraz kamera internetowa (wykorzystywana na etapie zbierania danych do wykrywania mrugnięć).
-- **Narzędzie badawcze i akwizycyjne (Python + OpenCV):** Osobna aplikacja w Pythonie służąca do rejestrowania sesji treningowych, synchronizacji sygnału EEG z detekcją mrugnięć z kamery oraz kalibracji metod odszumiania artefaktów okoruchowych i modeli emocji.
-- **Aplikacja główna – Backend (Python + FastAPI):** Działający w czasie rzeczywistym pipeline realizujący odszumianie sygnału, krótką kalibrację pod konkretnego użytkownika, estymację emocji oraz sterowanie modelem generatywnym.
+- **Sprzęt:** Opaska EEG + IMU **BrainAccess MINI** oraz kamera internetowa (wykorzystywana na etapie zbierania danych do wykrywania mrugnięć i budowy masek artefaktów).
+- **Narzędzie badawcze i akwizycyjne (Python + OpenCV):** Osobna aplikacja w Pythonie służąca do rejestrowania sesji treningowych, synchronizacji sygnału EEG z detekcją mrugnięć z kamery oraz przeprowadzania eksperymentów nad modelami odszumiania i estymacji.
+- **Moduł 1 – Odszumianie sygnału (CNN + LSTM Ensemble / Bagging):** Podejście sekwencyjno-splotowe wsparte technikami zespołowymi (*bagging*), którego zadaniem jest lokalne wygładzanie artefaktów oraz generowanie ciągłej **wagi jakości sygnału** (wskazującej, czy dany fragment jest czysty, czy obarczony zakłóceniem).
+- **Moduł 2 – Estymacja emocji (Transformer z mechanizmem uwagi ważonej szumem):** Architektura oparta na Transformerze wykorzystująca:
+  - *kodowanie pozycji elektrod* (elastyczność względem konfiguracji czujników i możliwość transferu wiedzy z innych zbiorów EEG),
+  - *wagi jakości z Modułu 1 jako modyfikator uwagi (Attention Masking/Weighting)* — czyste fragmenty sygnału otrzymują pełną wagę (~1), natomiast odcinki zaszumione są płynnie tłumione bez przerywania ciągłości predykcji.
 - **Generowanie obrazu (GenAI):** Szybkie modele dyfuzyjne czasu rzeczywistego oparte o **LCM** z adapterem **LCM-LoRA** (pozwalającym na elastyczny dobór modelu bazowego pod wybrany styl wizualny) oraz opcjonalnie **SD Turbo**. Płynna animacja realizowana jest przez dwa mechanizmy:
   - **Interpolację w przestrzeni CLIP:** Ciągłe mieszanie wektorów opisujących skrajne stany emocjonalne na podstawie aktualnego wyniku (0–100), co płynnie zmienia klimat sceny.
   - **Zakotwiczoną pętlę image-to-image:** Generowanie każdej kolejnej klatki na bazie poprzedniej z niewielkim dodatkiem szumu oraz stałym odniesieniem do obrazu bazowego, dzięki czemu animacja zachowuje spójną kompozycję i nie degraduje się w czasie.
-- **Interfejs użytkownika – Frontend (React):** Aplikacja webowa przeprowadzająca użytkownika przez szybką sesję kalibracyjną, prezentująca status połączenia z opaską, umożliwiająca wpisanie sceny bazowej oraz wyświetlająca generowaną animację na żywo.
+- **Aplikacja główna (Python + FastAPI + React):** Backend realizujący przetwarzanie strumieniowe oraz interfejs webowy przeprowadzający użytkownika przez sesję kalibracyjną i wyświetlający animację na żywo.
 
 ---
 
 ## 5. Harmonogram realizacji
 
-> **Założenie architektoniczne:** W 1 etapie system działa w trybie bez ograniczeń czasowych (użytkownik może chwilę poczekać na predykcję cech i wygenerowanie obrazu - oczywiście bez przesadnego oczekiwania). Przejście na pełne przetwarzanie w czasie rzeczywistym nastąpi w 2 etapie, a skalowanie pod wielu użytkowników i optymalizacja płynności to etap 3.
+> **Założenie badawczo-architektoniczne:** Ze względu na eksperymentalny charakter doboru architektur sieci neuronowych, w 1 etapie system działa w trybie offline / bez ścisłych rygorów czasowych, co pozwala rzetelnie porównać skuteczność różnych podejść (klasyczne DSP vs CNN+LSTM ensemble vs Transformery). Przejście na pełne przetwarzanie w czasie rzeczywistym nastąpi w 2 etapie, a skalowanie pod wielu użytkowników i optymalizacja płynności to etap 3.
 
 ---
 
 ### Moduł 1: Zbieranie danych i odszumianie sygnału (EEG + IMU)
-*Odbieranie sygnału z opaski BrainAccess MINI, oznaczanie i wygładzanie artefaktów oraz wyznaczanie indywidualnych punktów odniesienia (baseline'ów).*
+*Odbieranie sygnału z opaski BrainAccess MINI, detekcja i rekonstrukcja artefaktów (m.in. mrugnięć i ruchu) oraz generowanie masek jakości sygnału dla kolejnych etapów.*
 
 <details open>
-<summary><strong>Etap 1: Połączenie ze sprzętem i modele odszumiające (offline)</strong></summary>
+<summary><strong>Etap 1: Połączenie ze sprzętem i badania nad modelami odszumiającymi (offline)</strong></summary>
 <blockquote>
 
 - Nawiązanie stabilnego połączenia z opaską **BrainAccess MINI** (EEG + IMU) przez SDK.
-- Opracowanie algorytmu rozpoznającego i etykietującego szumy na podstawie zsynchronizowanych znaczników czasu oraz wygładzanie ich, żeby brały one udział w predyckji ale z mniejsza wagą.
-- Testy architektur sekwencyjnych (np. **CNN 1D**, **LSTM**) w celu uchwycenia kontekstu czasowego sygnału.
+- Opracowanie algorytmu etykietującego szumy na podstawie zsynchronizowanych znaczników czasu z kamery (mrugnięcia) oraz czujnika IMU (ruch głowy).
+- **Eksperymenty badawcze nad odszumianiem:** przetestowanie i porównanie hybrydowych architektur sekwencyjnych (**CNN 1D + LSTM**) wspartych metodami zespołowymi (**bagging / ensemble**) w celu stabilnej rekonstrukcji sygnału oraz generowania ciągłej **wagi pewności/jakości** (skala 0–1) dla każdego okna czasowego.
 - Wyznaczenie zestawu bazowych punktów odniesienia (**baseline'ów**) dla pojedynczego użytkownika.
-- **Dokumentacja badawcza (Jupyter Notebooks):** przygotowanie notebooka eksperymentalnego (pokazującego tok rozumowania i kolejne próby) oraz czystego notebooka podsumowującego finalny model odszumiający.
+- **Dokumentacja badawcza (Jupyter Notebooks):** przygotowanie notebooka eksperymentalnego (porównującego różne warianty architektur i metryki rekonstrukcji) oraz czystego notebooka podsumowującego finalny potok odszumiający.
 
 </blockquote>
 </details>
 
-<details>
+<details open>
 <summary><strong>Etap 2: Optymalizacja odszumiania pod czas rzeczywisty</strong></summary>
 <blockquote>
 
-- Dostosowanie algorytmów detekcji, wygładzania artefaktów i wyznaczania cech do działania w czasie rzeczywistym bez zauważalnych opóźnień.
-- Przetwarzanie całego potoku sygnału jednocześnie (w oknach przesuwnych) zamiast analizy z zapisanych artefaktów.
+- Dostosowanie wybranego modelu (lub odchudzonego wariantu *ensemble*) oraz wyznaczania wag jakości do działania w czasie rzeczywistym przy minimalnym opóźnieniu.
+- Przetwarzanie całego potoku sygnału jednocześnie (w oknach przesuwnych) zamiast analizy z zapisanych plików.
 
 </blockquote>
 </details>
@@ -129,32 +132,34 @@ flowchart LR
 ---
 
 ### Moduł 2: Estymacja stanu emocjonalnego
-*Przewidywanie ciągłego stanu użytkownika (skala 0–100) na podstawie oczyszczonego sygnału EEG oraz indywidualnej kalibracji.*
+*Przewidywanie ciągłego stanu użytkownika (skala 0–100) przy użyciu architektur opartych na mechanizmie uwagi (Transformer), wykorzystujących pozycje elektrod oraz wagi jakości sygnału.*
 
 <details open>
-<summary><strong>Etap 1: Wstępna estymacja na oczyszczonych danych</strong></summary>
+<summary><strong>Etap 1: Badania nad architekturą Transformer i estymacja offline</strong></summary>
 <blockquote>
 
-- Trening i ewaluacja modelu na oczyszczonych danych z Modułu 1 w celu możliwie dokładnego przewidywania stanu emocjonalnego (0–100), bez narzucania limitów czasu obliczeń dal wybranych emocji.
+- **Projektowanie modelu niezależnego od liczby kanałów:** implementacja kodowania pozycji elektrod (*Spatial/Electrode Embeddings*), umożliwiająca trening modelu na dowolnym układzie czujników (w tym pre-training na publicznych zbiorach EEG i fine-tuning na 8 kanałach BrainAccess MINI).
+- **Integracja wag jakości z mechanizmem uwagi:** wprowadzenie maski/wagi zaszumienia z Modułu 1 bezpośrednio do warstw *Self-Attention* Transformera (czyste fragmenty sygnału z wagą ~1, zaszumione tłumione proporcjonalnie do poziomu artefaktów).
+- **Porównanie badawcze (Benchmark):** zestawienie wyników Transformera z modelami bazowymi (np. klasyczne cechy PSD/FAA + regresja / proste sieci neuronowe) pod kątem dokładności predykcji na czterech osiach emocjonalnych (0–100).
 
 </blockquote>
 </details>
 
-<details>
+<details open>
 <summary><strong>Etap 2: Sesja kalibracyjna i predykcja na żywo</strong></summary>
 <blockquote>
 
 - Zaprojektowanie i wdrożenie procedury kalibracji wyznaczającej aktualne baseline'y użytkownika przed rozpoczęciem właściwej sesji.
-- Uruchomienie predykcji stanu emocjonalnego w czasie rzeczywistym na bieżącym strumieniu danych z Modułu 1.
+- Uruchomienie inferencji Transformera w czasie rzeczywistym na bieżącym strumieniu danych (sygnał + wagi jakości) z Modułu 1.
 
 </blockquote>
 </details>
 
-<details>
+<details open>
 <summary><strong>Etap 3: Kalibracja i walidacja na wielu użytkownikach</strong></summary>
 <blockquote>
 
-- Przetestowanie i dopracowanie mechanizmu kalibracji oraz estymacji na grupie różnych użytkowników (zapewnienie stabilności działania mimo różnic osobniczych w sygnale EEG).
+- Przetestowanie i dopracowanie mechanizmu kalibracji oraz generalizacji Transformera na grupie różnych użytkowników (zapewnienie stabilności działania mimo różnic osobniczych w sygnale EEG).
 
 </blockquote>
 </details>
@@ -174,7 +179,7 @@ flowchart LR
 </blockquote>
 </details>
 
-<details>
+<details open>
 <summary><strong>Etap 2: Interpolacja CLIP i generowanie w pętli</strong></summary>
 <blockquote>
 
@@ -184,7 +189,7 @@ flowchart LR
 </blockquote>
 </details>
 
-<details>
+<details open>
 <summary><strong>Etap 3: Płynność wizualna i stabilność długich sesji</strong></summary>
 <blockquote>
 
@@ -209,42 +214,41 @@ flowchart LR
 </blockquote>
 </details>
 
-<details>
+<details open>
 <summary><strong>Etap 2: Pełna integracja pipeline'u w czasie rzeczywistym</strong></summary>
 <blockquote>
 
-- Spięcie wszystkich wyuczonych modeli i algorytmów (odszumianie, kalibracja, estymacja, generowanie klatek) w jeden spójny potok czasu rzeczywistego wewnątrz aplikacji **FastAPI + React**.
+- Spięcie wszystkich wyuczonych modeli i algorytmów (odszumianie CNN+LSTM, kalibracja, estymacja Transformer, generowanie klatek) w jeden spójny potok czasu rzeczywistego wewnątrz aplikacji **FastAPI + React**.
 
 </blockquote>
 </details>
 
-<details>
+<details open>
 <summary><strong>Etap 3: Optymalizacja procesów i testy obciążeniowe (GPU/RAM)</strong></summary>
 <blockquote>
 
-- Testy stabilności i profilowanie zużycia pamięci **GPU (VRAM)** oraz **RAM** (docelowe środowisko: **32–48 GB RAM**), aby wszystkie moduły działały jednocześnie bez zacięć i wycieków pamięci.
+- Testy stabilności i profilowanie zużycia pamięci **GPU (VRAM)** oraz **RAM** (docelowe środowisko: **32–48 GB RAM**), aby wszystkie moduły (w tym ensemble odszumiający, Transformer oraz model dyfuzyjny) działały jednocześnie bez zacięć i wycieków pamięci.
 - Izolacja procesów/wątków akwizycji EEG od obliczeń na GPU, gwarantująca brak gubienia pakietów z opaski pod pełnym obciążeniem.
 
 </blockquote>
 </details>
-
 
 ---
 
 ## 6. Podstawy teoretyczne (fale EEG) i materiały źródłowe
 
 ### Charakterystyka pasm fal mózgowych
-Analiza stanu emocjonalnego i psychofizycznego w sygnale EEG opiera się głównie na zmianach mocy widmowej (PSD) oraz asymetrii międzypółkulowej w poszczególnych pasmach częstotliwości:
+Analiza stanu emocjonalnego i psychofizycznego w sygnale EEG opiera się na zmianach mocy widmowej (PSD), asymetrii międzypółkulowej oraz zależnościach czasowo-przestrzennych w poszczególnych pasmach częstotliwości:
 
 | Pasmo | Zakres częstotliwości | Typowy stan psychofizyczny i znaczenie w projekcie |
 | :--- | :--- | :--- |
-| **Delta ($\delta$)** | 0,5 – 4 Hz | Głęboki sen; w stanie czuwania silnie powiązane z artefaktami ruchowymi i mruganiem. |
+| **Delta ($\delta$)** | 0,5 – 4 Hz | Głęboki sen; w stanie czuwania silnie powiązane z artefaktami ruchowymi i mruganiem (kluczowy wskaźnik dla maski szumu). |
 | **Theta ($\theta$)** | 4 – 8 Hz | Senność, zmęczenie, głębokie wyciszenie, ale też obciążenie pamięci roboczej. |
 | **Alpha ($\alpha$)** | 8 – 13 Hz | Relaks, stan spoczynkowy (szczególnie przy zamkniętych oczach); kluczowe do wyznaczania asymetrii czołowej (*Frontal Alpha Asymmetry – FAA*) związanej z walencją emocji. |
 | **Beta ($\beta$)** | 13 – 30 Hz | Aktywne myślenie, skupienie, czujność, ale w wyższych zakresach również napięcie i stres. |
 | **Gamma ($\gamma$)** | > 30 Hz | Wysokie zaangażowanie poznawcze i przetwarzanie bodźców sensorycznych (podatne na artefakty mięśniowe EMG). |
 
 ### Materiały, dokumentacja i literatura *(sekcja rozwijana w trakcie prac)*
-* **Dokumentacja sprzętowa i biblioteki:**
-* **Zbiory danych referencyjnych (do testów porównawczych):**
-* **Artykuły naukowe:**
+- **Dokumentacja sprzętowa i biblioteki:** BrainAccess SDK, MNE-Python, PyTorch, Hugging Face Diffusers (LCM / LCM-LoRA).
+- **Zbiory danych referencyjnych (do pre-trainingu i testów porównawczych):** np. DEAP, SEED / SEED-IV, DREAMER (wykorzystywane dzięki kodowaniu pozycji elektrod w architekturze Transformera).
+- **Artykuły naukowe:** (uzupełniane w trakcie z czego korzystałem).
